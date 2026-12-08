@@ -588,10 +588,22 @@
       return Math.floor(Date.now() / 86400000) % total;
     }
 
+    // Today's date in UTC, e.g. "2026-12-15" (same day boundary as before: 00:00 UTC)
+    function todayUTC() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
     async function loadAct() {
       const { data: acts } = await sb.from('acts').select('*').order('day_index');
       if (!acts || acts.length === 0) return;
-      todayAct = acts[getTodayIndex(acts.length)];
+      const today = todayUTC();
+      // 1) Act scheduled for today
+      const dated = acts.find(a => a.act_date === today);
+      // 2) Fallback: before the schedule starts rotate the original 30 acts,
+      //    after it ends rotate all acts — the page is never empty
+      const started = acts.some(a => a.act_date && a.act_date < today);
+      const pool = started ? acts : acts.filter(a => a.day_index < 30);
+      todayAct = dated || pool[getTodayIndex(pool.length)];
       document.getElementById('act-text').textContent =
         '\u201c' + todayAct.text.toUpperCase() + '\u201d';
       shareText = buildShareText(todayAct.text);
@@ -630,7 +642,8 @@
       const { count } = await sb
         .from('pledges')
         .select('*', { count: 'exact', head: true })
-        .eq('act_id', todayAct.id);
+        .eq('act_id', todayAct.id)
+        .eq('pledge_date', todayUTC());
       updateCounter(count || 0);
     }
 
@@ -656,6 +669,7 @@
       const { data } = await sb.from('pledges').select('id')
         .eq('user_id', currentUser.id)
         .eq('act_id', todayAct.id)
+        .eq('pledge_date', todayUTC())
         .maybeSingle();
       hasPledged = !!data;
     }
